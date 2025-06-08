@@ -1,7 +1,7 @@
 # Project Plan for __PROJECT_NAME__
 
 **Projektbeskrivelse:**
-Dette er et Next.js projekt oprettet med `create-vibe-app`, optimeret til AI-drevet udvikling.
+Dette er et Next.js projekt oprettet med `create-vibe-code-app`, optimeret til AI-drevet udvikling.
 
 > **Når du har gennemført et punkt, skriv "✅" i starten af linjen. Brug AI-assistenten til at generere kode, konfigurationsfiler eller tests efter behov.**
 

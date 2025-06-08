@@ -5,7 +5,7 @@ const fs = require('fs-extra');
 const path = require('path');
 const { execSync } = require('child_process');
 
-const TEMPLATE_DIR = path.join(__dirname, '..', 'templates', 'next');
+const TEMPLATES_DIR = path.join(__dirname, '..', 'templates');
 
 // Initialize modules asynchronously
 let chalk, fetch;
@@ -19,13 +19,60 @@ async function initializeModules() {
   fetch = fetchModule.default;
 }
 
-async function createVibeApp(projectName, planSource) {
+async function getAvailableTemplates() {
+  try {
+    const templateDirs = await fs.readdir(TEMPLATES_DIR);
+    const templates = [];
+    
+    for (const dir of templateDirs) {
+      const templatePath = path.join(TEMPLATES_DIR, dir);
+      const stat = await fs.stat(templatePath);
+      if (stat.isDirectory()) {
+        templates.push(dir);
+      }
+    }
+    
+    return templates;
+  } catch (error) {
+    console.warn(chalk.yellow(`⚠️  Could not read templates directory: ${error.message}`));
+    return ['next']; // Fallback to default template
+  }
+}
+
+async function listTemplates() {
+  const templates = await getAvailableTemplates();
+  console.log(chalk.cyan('📋 Available templates:'));
+  templates.forEach(template => {
+    console.log(chalk.cyan(`   • ${template}`));
+  });
+}
+
+async function validateTemplate(templateName) {
+  const templates = await getAvailableTemplates();
+  
+  if (!templates.includes(templateName)) {
+    console.error(chalk.red(`❌ Template "${templateName}" not found!`));
+    console.error(chalk.red('Available templates:'));
+    templates.forEach(template => {
+      console.error(chalk.red(`   • ${template}`));
+    });
+    process.exit(1);
+  }
+  
+  return templateName;
+}
+
+async function createVibeApp(projectName, planSource, templateName = 'next') {
   // Ensure modules are loaded
   if (!chalk) await initializeModules();
   
-  const targetDir = path.resolve(process.cwd(), projectName);
+  // Validate template
+  await validateTemplate(templateName);
   
-  console.log(chalk.blue(`🚀 Creating ${projectName} with create-vibe-app...`));
+  const targetDir = path.resolve(process.cwd(), projectName);
+  const templateDir = path.join(TEMPLATES_DIR, templateName);
+  
+  console.log(chalk.blue(`🚀 Creating ${projectName} with template "${templateName}"...`));
   
   // Check if directory already exists
   if (fs.existsSync(targetDir)) {
@@ -36,11 +83,11 @@ async function createVibeApp(projectName, planSource) {
   try {
     // Step 1: Copy template
     console.log(chalk.yellow('📂 Copying template files...'));
-    await copyTemplate(targetDir);
+    await copyTemplate(templateDir, targetDir);
     
     // Step 2: Replace placeholders
     console.log(chalk.yellow('🔄 Replacing placeholders...'));
-    await replacePlaceholders(targetDir, projectName);
+    await replacePlaceholders(targetDir, projectName, templateName);
     
     // Step 3: Fetch project plan from URL if provided
     if (planSource && isUrl(planSource)) {
@@ -52,15 +99,26 @@ async function createVibeApp(projectName, planSource) {
     console.log(chalk.yellow('📦 Installing dependencies...'));
     await installDependencies(targetDir);
     
-    // Success message
+    // Success message with template-specific content
     console.log(chalk.green('\n✅ Project created successfully!'));
     console.log(chalk.cyan('\n🎯 Next steps:'));
     console.log(chalk.cyan(`   cd ${projectName}`));
     console.log(chalk.cyan('   npm run dev'));
-    console.log(chalk.cyan('\n🤖 AI-ready features:'));
-    console.log(chalk.cyan('   • Check project-plan.md for your development backlog'));
-    console.log(chalk.cyan('   • .cursor/rules/ is configured for AI assistants'));
-    console.log(chalk.cyan('   • Start coding with your AI assistant!'));
+    
+    // Template-specific features
+    if (templateName === 'vercel-ai') {
+      console.log(chalk.cyan('\n🤖 AI-powered features:'));
+      console.log(chalk.cyan('   • Set up your OPENAI_API_KEY in .env.local'));
+      console.log(chalk.cyan('   • Try the AI chat demo at http://localhost:3000'));
+      console.log(chalk.cyan('   • Check project-plan.md for AI development tasks'));
+      console.log(chalk.cyan('   • .cursor/rules/ is configured for AI assistants'));
+    } else {
+      console.log(chalk.cyan('\n📋 Development features:'));
+      console.log(chalk.cyan('   • Check project-plan.md for your development backlog'));
+      console.log(chalk.cyan('   • TypeScript + Tailwind CSS ready'));
+      console.log(chalk.cyan('   • ESLint and Prettier configured'));
+      console.log(chalk.cyan('   • .cursor/rules/ is configured for AI assistants'));
+    }
     
   } catch (error) {
     console.error(chalk.red(`❌ Error creating project: ${error.message}`));
@@ -75,12 +133,12 @@ async function createVibeApp(projectName, planSource) {
   }
 }
 
-async function copyTemplate(targetDir) {
+async function copyTemplate(templateDir, targetDir) {
   try {
-    await fs.copy(TEMPLATE_DIR, targetDir, {
+    await fs.copy(templateDir, targetDir, {
       filter: (src) => {
         // Skip node_modules and other build artifacts
-        const relativePath = path.relative(TEMPLATE_DIR, src);
+        const relativePath = path.relative(templateDir, src);
         return !relativePath.includes('node_modules') && 
                !relativePath.includes('.next') &&
                !relativePath.includes('dist');
@@ -91,7 +149,7 @@ async function copyTemplate(targetDir) {
   }
 }
 
-async function replacePlaceholders(targetDir, projectName) {
+async function replacePlaceholders(targetDir, projectName, templateName) {
   const filesToReplace = [
     'package.json',
     'project-plan.md',
@@ -108,6 +166,7 @@ async function replacePlaceholders(targetDir, projectName) {
       try {
         let content = await fs.readFile(filePath, 'utf8');
         content = content.replace(/__PROJECT_NAME__/g, projectName);
+        content = content.replace(/__TEMPLATE_NAME__/g, templateName);
         await fs.writeFile(filePath, content, 'utf8');
       } catch (error) {
         throw new Error(`Failed to replace placeholders in ${file}: ${error.message}`);
@@ -118,7 +177,17 @@ async function replacePlaceholders(targetDir, projectName) {
 
 async function fetchProjectPlan(targetDir, url) {
   try {
-    const response = await fetch(url);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
+    
+    const response = await fetch(url, { 
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'create-vibe-app/0.2.0'
+      }
+    });
+    
+    clearTimeout(timeoutId);
     
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -131,7 +200,11 @@ async function fetchProjectPlan(targetDir, url) {
     console.log(chalk.green(`✅ Project plan fetched from ${url}`));
     
   } catch (error) {
-    console.warn(chalk.yellow(`⚠️  Could not fetch project plan from ${url}: ${error.message}`));
+    if (error.name === 'AbortError') {
+      console.warn(chalk.yellow(`⚠️  Timeout fetching project plan from ${url} (5s timeout)`));
+    } else {
+      console.warn(chalk.yellow(`⚠️  Could not fetch project plan from ${url}: ${error.message}`));
+    }
     console.warn(chalk.yellow('   Using default project plan instead.'));
   }
 }
@@ -175,15 +248,30 @@ async function setupCLI() {
   await initializeModules();
   
   program
-    .name('create-vibe-app')
+    .name('create-vibe-code-app')
     .description('Create a Next.js project optimized for AI-driven development')
-    .version('0.1.0')
-    .argument('<project-name>', 'name of the project to create')
+    .version('0.2.0-beta.1')
+    .argument('[project-name]', 'name of the project to create')
     .argument('[plan-source]', 'optional URL to fetch project-plan.md from')
-    .action(async (projectName, planSource) => {
-      // Validate project name
+    .option('-t, --template <template>', 'template to use (default: next)', 'next')
+    .option('--list-templates', 'list all available templates')
+    .action(async (projectName, planSource, options) => {
+      // Handle --list-templates flag first
+      if (options.listTemplates) {
+        await listTemplates();
+        return;
+      }
+      
+      // Validate project name (required unless listing templates)
       if (!projectName) {
         console.error(chalk.red('❌ Project name is required'));
+        console.error(chalk.gray('\nUsage:'));
+        console.error(chalk.gray('  create-vibe-code-app <project-name> [plan-source] [options]'));
+        console.error(chalk.gray('  create-vibe-code-app --list-templates'));
+        console.error(chalk.gray('\nExamples:'));
+        console.error(chalk.gray('  create-vibe-code-app my-app'));
+        console.error(chalk.gray('  create-vibe-code-app my-app --template vercel-ai'));
+        console.error(chalk.gray('  create-vibe-code-app my-app https://example.com/plan.md'));
         process.exit(1);
       }
       
@@ -193,7 +281,7 @@ async function setupCLI() {
         process.exit(1);
       }
       
-      await createVibeApp(projectName, planSource);
+      await createVibeApp(projectName, planSource, options.template);
     });
 
   // Handle unhandled promise rejections
