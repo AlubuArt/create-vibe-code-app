@@ -250,7 +250,7 @@ async function setupCLI() {
   program
     .name('create-vibe-code-app')
     .description('Create a Next.js project optimized for AI-driven development')
-    .version('0.2.0-beta.1')
+    .version('0.2.0-beta.2')
     .argument('[project-name]', 'name of the project to create')
     .argument('[plan-source]', 'optional URL to fetch project-plan.md from')
     .option('-t, --template <template>', 'template to use (default: next)', 'next')
