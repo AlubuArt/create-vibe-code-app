@@ -24,7 +24,7 @@ describe('create-vibe-app CLI', () => {
 
     test('should show version when --version flag is used', () => {
       const output = execSync(`node ${CLI_PATH} --version`, { encoding: 'utf8' });
-      expect(output.trim()).toBe('0.1.0');
+      expect(output.trim()).toBe('0.2.0-beta.2');
     });
 
     test('should handle invalid project names', () => {
